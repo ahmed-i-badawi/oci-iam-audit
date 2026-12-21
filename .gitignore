@@ -1,0 +1,4 @@
+/oci-iam-audit
+/oci-iam-audit.exe
+coverage.out
+*.coverprofile
