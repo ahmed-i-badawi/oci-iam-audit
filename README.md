@@ -19,6 +19,7 @@ Summary: 3 finding(s) across 4 policies (11 statements)
 
 - `TenancyManageAllResources` (`critical`): Flags `manage all-resources in tenancy` statements so every root-level tenancy grant is explicitly reviewed.
 - `PrivilegedIAMOutsideAdmin` (`high`): Flags `manage users` and `manage policies` statements assigned to `any-user`, `any-group`, `dynamic-group`, or groups not listed in `--admin-groups`.
+- `UnconditionalAnySubject` (`high`): Flags `any-user` and `any-group` statements that omit a `where` condition.
 - `WildcardCompartment` (`medium`): Flags compartment targets containing wildcards (`*` or `?`) in `in compartment <pattern>` or `where target.compartment.name/id` expressions.
 
 ## Install
@@ -56,10 +57,19 @@ Supported JSON shapes:
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--input` | `""` | Path to exported OCI policy JSON file, or `-` for stdin (can also be passed as positional arguments) |
-| `--format` | `text` | Output format: `text` or `json` |
+| `--format` | `text` | Output format: `text`, `json`, or `github` |
+| `--severity` | `all` | Minimum severity filter: `high` (includes `critical`), `medium`, or `all` |
 | `--admin-groups` | `Administrators` | Comma-separated group names permitted to manage `users` and `policies` |
 | `--fail-on-issues` | `false` | Exit 1 when any finding is detected |
 | `--version` | `false` | Print version and exit |
+
+### CI example
+
+Emit GitHub Actions annotations and fail only on high or critical findings:
+
+```sh
+oci-iam-audit --format=github --severity=high --fail-on-issues policies.json
+```
 
 ## Limitations
 
