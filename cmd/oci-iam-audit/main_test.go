@@ -44,3 +44,26 @@ func TestCLIEndToEnd(t *testing.T) {
 		t.Fatalf("expected OK output, got %s", out.String())
 	}
 }
+
+func TestCLISeverityFlag(t *testing.T) {
+	policyJSON := `{"name":"wildcard-only","statements":["Allow group Ops to read instances in compartment dev-*"]}`
+
+	var out, errBuf bytes.Buffer
+	code := run([]string{"--severity=high", "--fail-on-issues", "--input", "-"}, strings.NewReader(policyJSON), &out, &errBuf)
+	if code != 0 {
+		t.Fatalf("expected exit code 0 when medium findings filtered out, got %d: %s", code, out.String())
+	}
+
+	out.Reset()
+	code = run([]string{"--severity=medium", "--fail-on-issues", "--input", "-"}, strings.NewReader(policyJSON), &out, &errBuf)
+	if code != 1 {
+		t.Fatalf("expected exit code 1 under --severity=medium, got %d", code)
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	code = run([]string{"--severity=bogus", "--input", "-"}, strings.NewReader(policyJSON), &out, &errBuf)
+	if code != 2 {
+		t.Fatalf("expected exit code 2 for invalid severity, got %d", code)
+	}
+}

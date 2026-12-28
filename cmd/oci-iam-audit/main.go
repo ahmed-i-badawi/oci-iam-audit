@@ -22,12 +22,14 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	var inputPath string
 	var format string
+	var severity string
 	var adminGroups string
 	var failOnIssues bool
 	var showVersion bool
 
 	fs.StringVar(&inputPath, "input", "", "path to exported OCI IAM policy JSON file (or - for stdin)")
 	fs.StringVar(&format, "format", "text", "output format: text or json")
+	fs.StringVar(&severity, "severity", "all", "minimum severity filter: high, medium, or all")
 	fs.StringVar(&adminGroups, "admin-groups", "Administrators", "comma-separated group names permitted to manage users/policies")
 	fs.BoolVar(&failOnIssues, "fail-on-issues", false, "exit 1 when findings are detected")
 	fs.BoolVar(&showVersion, "version", false, "print version and exit")
@@ -40,12 +42,18 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 0
 	}
 
+	normalizedSeverity, err := audit.ParseSeverity(severity)
+	if err != nil {
+		fmt.Fprintf(stderr, "invalid severity: %v\n", err)
+		return 2
+	}
+
 	files := fs.Args()
 	if inputPath != "" {
 		files = append([]string{inputPath}, files...)
 	}
 	if len(files) == 0 {
-		fmt.Fprintln(stderr, "usage: oci-iam-audit [--format=text|json] [--admin-groups=Administrators] [--fail-on-issues] <policy.json>")
+		fmt.Fprintln(stderr, "usage: oci-iam-audit [--format=text|json] [--severity=high|medium|all] [--admin-groups=Administrators] [--fail-on-issues] <policy.json>")
 		return 2
 	}
 
@@ -65,7 +73,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	groups := splitGroups(adminGroups)
-	report := audit.Audit(allPolicies, audit.Options{AdminGroups: groups})
+	report := audit.Audit(allPolicies, audit.Options{
+		AdminGroups: groups,
+		Severity:    normalizedSeverity,
+	})
 	if err := audit.WriteReport(stdout, report, format); err != nil {
 		fmt.Fprintf(stderr, "write report: %v\n", err)
 		return 2

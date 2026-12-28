@@ -101,13 +101,76 @@ func TestIdentityDomainGroupAndBraceResources(t *testing.T) {
 		t.Fatalf("ParsePoliciesJSON failed: %v", err)
 	}
 
-	// With SecAdmins treated as admin, first statement should be clean; second triggers wildcard.
+	// With SecAdmins treated as admin, first statement is clean; second triggers both UnconditionalAnySubject and WildcardCompartment.
 	report := Audit(policies, Options{AdminGroups: []string{"Administrators", "SecAdmins"}})
-	if len(report.Findings) != 1 {
-		t.Fatalf("expected 1 finding, got %d: %+v", len(report.Findings), report.Findings)
+	if len(report.Findings) != 2 {
+		t.Fatalf("expected 2 findings, got %d: %+v", len(report.Findings), report.Findings)
 	}
-	if report.Findings[0].Rule != RuleWildcardCompartment {
-		t.Fatalf("expected WildcardCompartment, got %s", report.Findings[0].Rule)
+	if report.Findings[0].Rule != RuleUnconditionalAnySubject || report.Findings[1].Rule != RuleWildcardCompartment {
+		t.Fatalf("unexpected rules: %+v", report.Findings)
+	}
+}
+
+func TestUnconditionalAnySubjectRule(t *testing.T) {
+	input := `{
+  "name": "any-subject-policy",
+  "statements": [
+    "Allow any-user to read object-family in compartment data",
+    "Allow any-group to inspect compartments in tenancy",
+    "Allow any-user to manage objects in compartment uploads where request.principal.type = 'service'",
+    "Allow any-group to read buckets in tenancy where target.bucket.name = 'public'"
+  ]
+}`
+	policies, err := ParsePoliciesJSON([]byte(input))
+	if err != nil {
+		t.Fatalf("ParsePoliciesJSON failed: %v", err)
+	}
+
+	report := Audit(policies, Options{})
+	if len(report.Findings) != 2 {
+		t.Fatalf("expected 2 findings for unconditional any-user/any-group, got %d: %+v", len(report.Findings), report.Findings)
+	}
+	for _, f := range report.Findings {
+		if f.Rule != RuleUnconditionalAnySubject || f.Severity != SeverityHigh {
+			t.Fatalf("unexpected finding: %+v", f)
+		}
+	}
+}
+
+func TestSeverityFilter(t *testing.T) {
+	policies := []Policy{
+		{
+			Name: "mixed",
+			Statements: []string{
+				"Allow group Ops to manage all-resources in tenancy",
+				"Allow group Devs to manage users in compartment sandbox",
+				"Allow group Readers to read instance-family in compartment app-*",
+			},
+		},
+	}
+
+	all := Audit(policies, Options{Severity: "all"})
+	if len(all.Findings) != 3 {
+		t.Fatalf("expected 3 findings for all, got %d", len(all.Findings))
+	}
+
+	med := Audit(policies, Options{Severity: "medium"})
+	if len(med.Findings) != 3 {
+		t.Fatalf("expected 3 findings for medium, got %d", len(med.Findings))
+	}
+
+	high := Audit(policies, Options{Severity: "high"})
+	if len(high.Findings) != 2 {
+		t.Fatalf("expected 2 findings (critical + high) for high, got %d: %+v", len(high.Findings), high.Findings)
+	}
+	for _, f := range high.Findings {
+		if f.Severity == SeverityMedium {
+			t.Fatalf("did not expect medium finding under --severity=high: %+v", f)
+		}
+	}
+
+	if _, err := ParseSeverity("invalid"); err == nil {
+		t.Fatal("expected error for invalid severity")
 	}
 }
 

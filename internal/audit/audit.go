@@ -17,6 +17,7 @@ type Rule string
 const (
 	RuleTenancyManageAllResources Rule = "TenancyManageAllResources"
 	RulePrivilegedIAMOutsideAdmin Rule = "PrivilegedIAMOutsideAdmin"
+	RuleUnconditionalAnySubject   Rule = "UnconditionalAnySubject"
 	RuleWildcardCompartment       Rule = "WildcardCompartment"
 )
 
@@ -41,6 +42,45 @@ type Policy struct {
 // Options configures the audit rules.
 type Options struct {
 	AdminGroups []string
+	Severity    string
+}
+
+// ParseSeverity validates and normalizes a minimum severity filter ("all", "medium", or "high").
+func ParseSeverity(raw string) (string, error) {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" {
+		return "all", nil
+	}
+	switch s {
+	case "all", "medium", "high":
+		return s, nil
+	default:
+		return "", fmt.Errorf("unsupported severity %q (expected high, medium, or all)", raw)
+	}
+}
+
+func severityRank(s Severity) int {
+	switch s {
+	case SeverityCritical:
+		return 3
+	case SeverityHigh:
+		return 2
+	case SeverityMedium:
+		return 1
+	default:
+		return 0
+	}
+}
+
+func meetsSeverity(s Severity, filter string) bool {
+	switch filter {
+	case "high":
+		return severityRank(s) >= severityRank(SeverityHigh)
+	case "medium", "all", "":
+		return severityRank(s) >= severityRank(SeverityMedium)
+	default:
+		return true
+	}
 }
 
 // Finding describes a single risky OCI IAM policy statement.
@@ -250,8 +290,16 @@ func Audit(policies []Policy, opts Options) Report {
 		}
 	}
 
+	minSeverity, _ := ParseSeverity(opts.Severity)
+
 	report := Report{
 		PoliciesChecked: len(policies),
+	}
+
+	addFinding := func(f Finding) {
+		if meetsSeverity(f.Severity, minSeverity) {
+			report.Findings = append(report.Findings, f)
+		}
 	}
 
 	for _, pol := range policies {
@@ -263,7 +311,7 @@ func Audit(policies []Policy, opts Options) Report {
 			}
 
 			if stmt.Verb == "manage" && hasResource(stmt.Resources, "all-resources") && stmt.LocationKind == "tenancy" {
-				report.Findings = append(report.Findings, Finding{
+				addFinding(Finding{
 					Rule:          RuleTenancyManageAllResources,
 					Severity:      SeverityCritical,
 					PolicyName:    pol.Name,
@@ -278,7 +326,7 @@ func Audit(policies []Policy, opts Options) Report {
 			if stmt.Verb == "manage" && (hasResource(stmt.Resources, "users") || hasResource(stmt.Resources, "policies")) {
 				nonAdmins := nonAdminSubjects(stmt, adminSet)
 				if len(nonAdmins) > 0 {
-					report.Findings = append(report.Findings, Finding{
+					addFinding(Finding{
 						Rule:          RulePrivilegedIAMOutsideAdmin,
 						Severity:      SeverityHigh,
 						PolicyName:    pol.Name,
@@ -291,8 +339,21 @@ func Audit(policies []Policy, opts Options) Report {
 				}
 			}
 
+			if (stmt.SubjectKind == "any-user" || stmt.SubjectKind == "any-group") && stmt.Where == "" {
+				addFinding(Finding{
+					Rule:          RuleUnconditionalAnySubject,
+					Severity:      SeverityHigh,
+					PolicyName:    pol.Name,
+					PolicyID:      pol.ID,
+					CompartmentID: pol.CompartmentID,
+					StatementIdx:  idx,
+					Statement:     stmt.Raw,
+					Message:       fmt.Sprintf("grants access to %s without a 'where' condition", stmt.SubjectKind),
+				})
+			}
+
 			if hasWildcardCompartment(stmt) {
-				report.Findings = append(report.Findings, Finding{
+				addFinding(Finding{
 					Rule:          RuleWildcardCompartment,
 					Severity:      SeverityMedium,
 					PolicyName:    pol.Name,
