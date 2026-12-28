@@ -67,3 +67,20 @@ func TestCLISeverityFlag(t *testing.T) {
 		t.Fatalf("expected exit code 2 for invalid severity, got %d", code)
 	}
 }
+
+func TestCLIGitHubFormat(t *testing.T) {
+	policyJSON := `{"name":"ci","statements":["Allow any-user to read objects in compartment data","Allow group Ops to use instances in compartment app-*"]}`
+
+	var out, errBuf bytes.Buffer
+	code := run([]string{"--format=github", "--fail-on-issues", "--input", "-"}, strings.NewReader(policyJSON), &out, &errBuf)
+	if code != 1 {
+		t.Fatalf("expected exit code 1, got %d (stderr: %s)", code, errBuf.String())
+	}
+	got := out.String()
+	if !strings.Contains(got, "::error title=UnconditionalAnySubject (HIGH)::") {
+		t.Fatalf("expected high finding as ::error, got %q", got)
+	}
+	if !strings.Contains(got, "::warning title=WildcardCompartment (MEDIUM)::") {
+		t.Fatalf("expected medium finding as ::warning, got %q", got)
+	}
+}

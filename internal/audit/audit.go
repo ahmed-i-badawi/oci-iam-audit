@@ -423,13 +423,26 @@ func hasWildcardCompartment(stmt Statement) bool {
 	return false
 }
 
-// WriteReport renders the report in text or json format.
+// WriteReport renders the report in text, json, or github annotation format.
 func WriteReport(w io.Writer, report Report, format string) error {
 	switch format {
 	case "json":
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
 		return enc.Encode(report)
+	case "github":
+		for _, f := range report.Findings {
+			level := "warning"
+			if f.Severity == SeverityCritical || f.Severity == SeverityHigh {
+				level = "error"
+			}
+			title := escapeGitHubProperty(fmt.Sprintf("%s (%s)", f.Rule, strings.ToUpper(string(f.Severity))))
+			msg := escapeGitHubData(fmt.Sprintf("%s #%d: %s | statement: %s", f.PolicyName, f.StatementIdx+1, f.Message, f.Statement))
+			if _, err := fmt.Fprintf(w, "::%s title=%s::%s\n", level, title, msg); err != nil {
+				return err
+			}
+		}
+		return nil
 	case "text", "":
 		if len(report.Findings) == 0 {
 			_, err := fmt.Fprintf(w, "OK: 0 findings across %d policies (%d statements)\n",
@@ -446,6 +459,16 @@ func WriteReport(w io.Writer, report Report, format string) error {
 			len(report.Findings), report.PoliciesChecked, report.StatementsChecked)
 		return err
 	default:
-		return fmt.Errorf("unsupported format %q (expected text or json)", format)
+		return fmt.Errorf("unsupported format %q (expected text, json, or github)", format)
 	}
+}
+
+func escapeGitHubData(s string) string {
+	r := strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A")
+	return r.Replace(s)
+}
+
+func escapeGitHubProperty(s string) string {
+	r := strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A", ":", "%3A", ",", "%2C")
+	return r.Replace(s)
 }

@@ -28,7 +28,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var showVersion bool
 
 	fs.StringVar(&inputPath, "input", "", "path to exported OCI IAM policy JSON file (or - for stdin)")
-	fs.StringVar(&format, "format", "text", "output format: text or json")
+	fs.StringVar(&format, "format", "text", "output format: text, json, or github")
 	fs.StringVar(&severity, "severity", "all", "minimum severity filter: high, medium, or all")
 	fs.StringVar(&adminGroups, "admin-groups", "Administrators", "comma-separated group names permitted to manage users/policies")
 	fs.BoolVar(&failOnIssues, "fail-on-issues", false, "exit 1 when findings are detected")
@@ -53,7 +53,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		files = append([]string{inputPath}, files...)
 	}
 	if len(files) == 0 {
-		fmt.Fprintln(stderr, "usage: oci-iam-audit [--format=text|json] [--severity=high|medium|all] [--admin-groups=Administrators] [--fail-on-issues] <policy.json>")
+		fmt.Fprintln(stderr, "usage: oci-iam-audit [--format=text|json|github] [--severity=high|medium|all] [--admin-groups=Administrators] [--fail-on-issues] <policy.json>")
 		return 2
 	}
 

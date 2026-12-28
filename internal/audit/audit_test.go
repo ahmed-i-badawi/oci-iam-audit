@@ -205,3 +205,54 @@ func TestWriteReportFormats(t *testing.T) {
 		t.Fatalf("unexpected json output: %s", js.String())
 	}
 }
+
+func TestWriteReportGitHubAnnotations(t *testing.T) {
+	report := Report{
+		PoliciesChecked:   2,
+		StatementsChecked: 2,
+		Findings: []Finding{
+			{
+				Rule:         RuleTenancyManageAllResources,
+				Severity:     SeverityCritical,
+				PolicyName:   "root",
+				StatementIdx: 0,
+				Statement:    "Allow group Ops to manage all-resources in tenancy",
+				Message:      "broad tenancy access\n100% risky",
+			},
+			{
+				Rule:         RuleWildcardCompartment,
+				Severity:     SeverityMedium,
+				PolicyName:   "dev",
+				StatementIdx: 1,
+				Statement:    "Allow group Devs to read instances in compartment dev-*",
+				Message:      "wildcard compartment",
+			},
+		},
+	}
+
+	var gh bytes.Buffer
+	if err := WriteReport(&gh, report, "github"); err != nil {
+		t.Fatalf("github format error: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(gh.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 annotation lines, got %d: %q", len(lines), gh.String())
+	}
+	if !strings.HasPrefix(lines[0], "::error title=TenancyManageAllResources (CRITICAL)::") {
+		t.Fatalf("expected ::error line, got %q", lines[0])
+	}
+	if !strings.Contains(lines[0], "broad tenancy access%0A100%25 risky") {
+		t.Fatalf("expected escaped newline and percent, got %q", lines[0])
+	}
+	if !strings.HasPrefix(lines[1], "::warning title=WildcardCompartment (MEDIUM)::") {
+		t.Fatalf("expected ::warning line, got %q", lines[1])
+	}
+
+	var empty bytes.Buffer
+	if err := WriteReport(&empty, Report{}, "github"); err != nil {
+		t.Fatalf("empty github format error: %v", err)
+	}
+	if empty.Len() != 0 {
+		t.Fatalf("expected empty output for 0 findings, got %q", empty.String())
+	}
+}
